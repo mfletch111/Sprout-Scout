@@ -1,0 +1,260 @@
+#include <Servo.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <Wire.h>
+
+
+Servo leftWheel;
+Servo rightWheel;
+
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_ADDR 0x3C
+
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire);
+
+
+// Light sensor
+int sensorPin = A0;
+int lightValue = 0;
+int threshold = 30;
+
+
+// Face state
+enum FaceState { HAPPY, SAD };
+FaceState face = HAPPY;
+
+
+int STOP = 90;
+
+
+// Motor values
+int SLOW_FWD_L  = 98;
+int SLOW_FWD_R  = 82;
+int TURN_L_FWD  = 98;
+int TURN_R_REV  = 98;
+
+
+int turn90 = 1200;
+
+
+// Ultrasonic
+#define TRIG 11
+#define ECHO 12
+
+
+long duration;
+int distance;
+
+
+bool wallDetected = false;
+bool paused = false;
+String input = "";
+
+
+// -------------------------
+// SETUP
+// -------------------------
+void setup() {
+
+
+  Serial.begin(9600);
+  Serial.println("Type 'p' to pause, 'start' to resume.");
+
+
+  leftWheel.attach(9);
+  rightWheel.attach(10);
+  stopWheels();
+  delay(500);
+
+
+  pinMode(TRIG, OUTPUT);
+  pinMode(ECHO, INPUT);
+
+
+  display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
+  display.clearDisplay();
+  drawHappyFace();
+  display.display();
+}
+
+
+// -------------------------
+// LOOP
+// -------------------------
+void loop() {
+
+
+  // ------- FACE LOGIC -------
+  lightValue = analogRead(sensorPin);
+
+
+  Serial.print("Light Level: ");
+  Serial.println(lightValue);
+
+
+  if (lightValue > threshold && face != HAPPY) {
+    face = HAPPY;
+    display.clearDisplay();
+    drawHappyFace();
+    display.display();
+    stopWheels();
+  }
+  else if (lightValue <= threshold && face != SAD) {
+    face = SAD;
+    display.clearDisplay();
+    drawSadFace();
+    display.display();
+    forward();
+  }
+
+
+  // ------- MOVEMENT + WALL LOGIC -------
+  pauseCheck();
+  checkCommand();
+  look();
+
+
+  if (!wallDetected) {
+    forward();
+  } else {
+    stopWheels();
+    delay(200);
+    turnRight();
+    delay(turn90);
+    stopWheels();
+    delay(200);
+  }
+
+
+  delay(150);
+}
+
+
+// ---------------------------------------------------------
+// HAPPY FACE
+// ---------------------------------------------------------
+void drawHappyFace() {
+  display.drawCircle(64, 32, 28, SSD1306_WHITE);
+  display.fillCircle(52, 25, 4, SSD1306_WHITE);
+  display.fillCircle(76, 25, 4, SSD1306_WHITE);
+  display.drawLine(50, 44, 58, 48, SSD1306_WHITE);
+  display.drawLine(58, 48, 70, 48, SSD1306_WHITE);
+  display.drawLine(70, 48, 78, 44, SSD1306_WHITE);
+}
+
+
+// ---------------------------------------------------------
+// SAD FACE
+// ---------------------------------------------------------
+void drawSadFace() {
+  display.drawCircle(64, 32, 28, SSD1306_WHITE);
+  display.fillCircle(52, 25, 4, SSD1306_WHITE);
+  display.fillCircle(76, 25, 4, SSD1306_WHITE);
+  display.drawLine(50, 48, 58, 44, SSD1306_WHITE);
+  display.drawLine(58, 44, 70, 44, SSD1306_WHITE);
+  display.drawLine(70, 44, 78, 48, SSD1306_WHITE);
+}
+
+
+// ====================================================
+// PAUSE HANDLER
+// ====================================================
+void pauseCheck() {
+  if (paused) {
+    Serial.println("PAUSED");
+  }
+
+
+  while (paused) {
+    stopWheels();
+    checkCommand();
+    delay(50);
+  }
+}
+
+
+// ====================================================
+// SERIAL COMMAND HANDLER
+// ====================================================
+void checkCommand() {
+
+
+  if (Serial.available()) {
+
+
+    input = Serial.readStringUntil('\n');
+    input.trim();
+
+
+    if (input.equalsIgnoreCase("wall")) {
+      wallDetected = true;
+      Serial.println("WALL COMMAND RECEIVED");
+    }
+
+
+    if (input.equalsIgnoreCase("p")) {
+      paused = true;
+      stopWheels();
+      Serial.println("Paused");
+    }
+
+
+    if (input.equalsIgnoreCase("start")) {
+      paused = false;
+      Serial.println("RESUMED");
+    }
+  }
+}
+
+
+// ====================================================
+// MOVEMENT
+// ====================================================
+void forward() {
+  leftWheel.write(SLOW_FWD_L);
+  rightWheel.write(SLOW_FWD_R);
+}
+
+
+void turnRight() {
+  leftWheel.write(TURN_L_FWD);
+  rightWheel.write(TURN_R_REV);
+}
+
+
+void stopWheels() {
+  leftWheel.write(STOP);
+  rightWheel.write(STOP);
+}
+
+
+// ====================================================
+// ULTRASONIC
+// ====================================================
+void look() {
+
+
+  digitalWrite(TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+
+
+  duration = pulseIn(ECHO, HIGH);
+  distance = duration * 0.034 / 2;
+
+
+  Serial.print("Distance: ");
+  Serial.print(distance);
+  Serial.println(" cm");
+
+
+  wallDetected = (distance <= 10);
+}
+
+
+
